@@ -1,31 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { parseEventText } from './lib/parser';
-import { useGoogleAuth } from './hooks/useGoogleAuth';
-import { useCalendar } from './hooks/useCalendar';
 import { useHistory } from './hooks/useHistory';
 import { formatDateTime, formatDateTimeForInput } from './lib/parser';
+import { openGoogleCalendar, downloadICSFile } from './lib/calendarExport';
 import type { HistoryItem, ParsedEvent } from './types/event';
 
 function App() {
   const [text, setText] = useState('');
   const [parsedEvent, setParsedEvent] = useState<ParsedEvent | null>(null);
 
-  const {
-    isSignedIn,
-    isLoading,
-    isConfigured,
-    error: authError,
-    signIn,
-    signOut,
-  } = useGoogleAuth();
-  const {
-    isCreating,
-    error: calendarError,
-    success,
-    createEvent,
-    reset,
-  } = useCalendar();
   const { history, addToHistory, removeFromHistory, clearHistory } =
     useHistory();
 
@@ -41,21 +25,6 @@ function App() {
     }
   };
 
-  const handleSubmit = async () => {
-    if (!parsedEvent) return;
-
-    if (!isSignedIn) {
-      await signIn();
-      return;
-    }
-
-    await createEvent(parsedEvent);
-    addToHistory(text, parsedEvent);
-    setText('');
-    setParsedEvent(null);
-    reset();
-  };
-
   const handleHistorySelect = (item: HistoryItem) => {
     setText(item.rawText);
     setParsedEvent(item.parsedEvent);
@@ -64,7 +33,6 @@ function App() {
   const handleClear = () => {
     setText('');
     setParsedEvent(null);
-    reset();
   };
 
   return (
@@ -75,32 +43,12 @@ function App() {
           <Link to="/" className="text-lg sm:text-xl font-bold tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 bg-clip-text text-transparent">
             QuickCal
           </Link>
-          <div className="flex items-center gap-2 sm:gap-4">
-            <Link
-              to="/about"
-              className="text-sm text-slate-500 hover:text-slate-900 transition-colors hidden sm:block"
-            >
-              About
-            </Link>
-            {isConfigured && (
-              isSignedIn ? (
-                <button
-                  onClick={signOut}
-                  className="text-sm text-slate-500 hover:text-slate-900 transition-colors"
-                >
-                  ログアウト
-                </button>
-              ) : (
-                <button
-                  onClick={signIn}
-                  disabled={isLoading}
-                  className="px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-full hover:bg-slate-800 transition-all hover:shadow-lg hover:shadow-slate-900/20 disabled:opacity-50"
-                >
-                  {isLoading ? '...' : 'ログイン'}
-                </button>
-              )
-            )}
-          </div>
+          <Link
+            to="/about"
+            className="text-sm text-slate-500 hover:text-slate-900 transition-colors"
+          >
+            About
+          </Link>
         </div>
       </header>
 
@@ -148,26 +96,6 @@ function App() {
             </button>
           )}
         </div>
-
-        {/* Error Messages */}
-        {(authError || calendarError) && (
-          <div className="mb-4 sm:mb-6 p-4 bg-red-50 border border-red-100 text-red-600 text-sm rounded-2xl flex items-start gap-3">
-            <svg className="w-5 h-5 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>{authError || calendarError}</span>
-          </div>
-        )}
-
-        {/* Success Message */}
-        {success && (
-          <div className="mb-4 sm:mb-6 p-4 bg-emerald-50 border border-emerald-100 text-emerald-600 text-sm rounded-2xl flex items-center gap-3">
-            <svg className="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span>カレンダーに追加しました</span>
-          </div>
-        )}
 
         {/* Parsed Result */}
         {parsedEvent && (
@@ -267,36 +195,41 @@ function App() {
               )}
             </div>
 
-            {/* Submit Button */}
-            <button
-              onClick={handleSubmit}
-              disabled={isCreating}
-              className="w-full mt-6 sm:mt-8 py-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white font-semibold rounded-2xl hover:from-slate-800 hover:to-slate-700 disabled:opacity-50 transition-all shadow-lg shadow-slate-900/20 hover:shadow-xl hover:shadow-slate-900/30 hover:-translate-y-0.5 disabled:translate-y-0 text-base"
-            >
-              {isCreating ? (
-                <span className="flex items-center justify-center gap-2">
-                  <svg className="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                  </svg>
-                  登録中...
-                </span>
-              ) : isSignedIn ? (
-                <span className="flex items-center justify-center gap-2">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  カレンダーに追加
-                </span>
-              ) : (
-                <span className="flex items-center justify-center gap-2">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
-                  </svg>
-                  ログインして追加
-                </span>
-              )}
-            </button>
+            {/* Calendar Options */}
+            <div className="mt-6 sm:mt-8 space-y-3">
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
+                カレンダーに追加
+              </p>
+
+              {/* Google Calendar - URL (No login required) */}
+              <button
+                onClick={() => {
+                  openGoogleCalendar(parsedEvent);
+                  addToHistory(text, parsedEvent);
+                }}
+                className="w-full py-3.5 px-4 bg-white border-2 border-slate-200 text-slate-700 font-semibold rounded-2xl hover:border-slate-300 hover:bg-slate-50 transition-all flex items-center gap-3 group"
+              >
+                <svg className="w-5 h-5 text-[#4285F4]" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zm6.804 16.5H5.196a.696.696 0 01-.696-.696V8.196c0-.384.312-.696.696-.696h13.608c.384 0 .696.312.696.696v7.608a.696.696 0 01-.696.696zM17.5 6H6.5V4.75c0-.414.336-.75.75-.75h9.5c.414 0 .75.336.75.75V6z"/>
+                </svg>
+                <span>Googleカレンダーに追加</span>
+              </button>
+
+              {/* Apple Calendar - ICS Download */}
+              <button
+                onClick={() => {
+                  downloadICSFile(parsedEvent);
+                  addToHistory(text, parsedEvent);
+                }}
+                className="w-full py-3.5 px-4 bg-white border-2 border-slate-200 text-slate-700 font-semibold rounded-2xl hover:border-slate-300 hover:bg-slate-50 transition-all flex items-center gap-3 group"
+              >
+                <svg className="w-5 h-5 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                </svg>
+                <span>Apple / その他のカレンダー</span>
+                <span className="text-xs text-slate-400 ml-auto">.icsファイル</span>
+              </button>
+            </div>
           </div>
         )}
 
